@@ -1,0 +1,40 @@
+# Core API
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+pydantic==2.10.4
+pydantic-settings==2.7.0
+email-validator==2.2.0
+
+# Database
+SQLAlchemy==2.0.36
+psycopg[binary]==3.2.3
+alembic==1.14.0
+pgvector==0.3.6
+
+# Utilities
+python-multipart==0.0.20
+httpx==0.28.1
+tenacity==9.0.0
+python-dotenv==1.0.1
+structlog==24.4.0
+
+# Google Drive (optional — API key works alone for public folders;
+# service account needs google-auth for private folders)
+google-auth==2.37.0
+
+# Excel / Word export
+openpyxl==3.1.5
+python-docx==1.1.2
+
+# PDF (OCR engines optional — see requirements-ocr.txt)
+pymupdf==1.25.1
+pdfplumber==0.11.4
+Pillow==11.0.0
+pytesseract==0.3.13
+
+# CLI
+typer==0.15.1
+
+# Testing
+pytest==8.3.4
+pytest-asyncio==0.25.0

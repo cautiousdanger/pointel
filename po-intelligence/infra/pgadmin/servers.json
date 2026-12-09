@@ -1,0 +1,13 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "PO Intelligence",
+      "Group": "Servers",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "po_intelligence",
+      "Username": "po_user",
+      "SSLMode": "prefer"
+    }
+  }
+}

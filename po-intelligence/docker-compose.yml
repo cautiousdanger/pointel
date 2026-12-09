@@ -1,0 +1,127 @@
+# PO Intelligence — Phase 1 infrastructure
+# Ollama runs on the host; backend reaches it via OLLAMA_BASE_URL.
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: po-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-po_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-po_password_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-po_intelligence}
+    ports:
+      # Host 15432 so it does not clash with local Postgres on 5433
+      - "15432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/scripts/init-db.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-po_user} -d ${POSTGRES_DB:-po_intelligence}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pgadmin:
+    image: dpage/pgadmin4:8
+    container_name: po-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@example.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-admin_change_me}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    ports:
+      - "${PGADMIN_PORT:-5050}:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+      - ./infra/pgadmin/servers.json:/pgadmin4/servers.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: po-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      POSTGRES_HOST: postgres
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-po_user}:${POSTGRES_PASSWORD:-po_password_change_me}@postgres:5432/${POSTGRES_DB:-po_intelligence}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/app
+      - upload_data:/data/uploads
+      - paddleocr_models:/root/.paddleocr
+      - ./samples:/app/samples:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    # Up to 5 parallel job workers (Drive/upload queue). Named agents API also
+    # runs 5 in-process extract agents via POST /api/agents/extract.
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      POSTGRES_HOST: postgres
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-po_user}:${POSTGRES_PASSWORD:-po_password_change_me}@postgres:5432/${POSTGRES_DB:-po_intelligence}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    volumes:
+      - ./backend:/app
+      - upload_data:/data/uploads
+      - paddleocr_models:/root/.paddleocr
+      - ./samples:/app/samples:ro
+      - ./out:/app/out
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    entrypoint: ["python", "-m", "app.workers.runner"]
+    # Scale to 5: docker compose up -d --scale worker=5
+    # (do not set container_name on worker — scale requires unique names)
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: po-frontend
+    restart: unless-stopped
+    environment:
+      # Same-origin API via Next rewrites → backend container (LAN-safe hosting)
+      NEXT_PUBLIC_API_BASE_URL: ""
+      API_PROXY_TARGET: http://backend:8000
+    ports:
+      - "${FRONTEND_PORT:-3100}:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  pgadmin_data:
+  upload_data:
+  paddleocr_models:
